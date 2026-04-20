@@ -54,7 +54,7 @@ export async function POST(
     }
 
     const allContent = materials.map((m) => m.content).join("\n\n");
-    const generated = generateQuiz(allContent, 10);
+    const generated = await generateQuiz(allContent, 10);
 
     // Save generated quizzes
     const savedQuizzes = [];

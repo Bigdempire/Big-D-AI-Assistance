@@ -54,7 +54,7 @@ export async function POST(
     }
 
     const allContent = materials.map((m) => m.content).join("\n\n");
-    const generated = generateFlashcards(allContent, 10);
+    const generated = await generateFlashcards(allContent, 10);
 
     // Save generated flashcards
     const savedFlashcards = [];

@@ -31,7 +31,7 @@ export async function GET(
     }
 
     const allContent = materials.map((m) => m.content).join("\n\n");
-    const studyGuide = generateStudyGuide(allContent);
+    const studyGuide = await generateStudyGuide(allContent);
 
     return NextResponse.json({ studyGuide });
   } catch (error) {

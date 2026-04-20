@@ -1,5 +1,8 @@
 // AI Engine for content processing and generation
-// Simulates NLP-based content generation with intelligent text processing
+// Uses Vercel AI SDK for intelligent content generation
+
+import { generateText, Output } from "ai";
+import { z } from "zod";
 
 interface StudyGuideSection {
   title: string;
@@ -19,108 +22,114 @@ interface QuizQuestion {
   difficulty: string;
 }
 
-function extractKeySentences(text: string, maxSentences: number = 15): string[] {
-  const sentences = text
-    .split(/[.!?]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 20);
+const StudyGuideSchema = z.object({
+  title: z.string().describe("A descriptive title for the study guide"),
+  sections: z.array(
+    z.object({
+      title: z.string().describe("Section title"),
+      bulletPoints: z.array(z.string()).describe("Key points for this section"),
+    })
+  ),
+  summary: z.string().describe("A brief summary of the entire content"),
+});
 
-  // Score sentences by word count and presence of key terms
-  const keyTerms = [
-    "important",
-    "key",
-    "define",
-    "means",
-    "process",
-    "result",
-    "function",
-    "cause",
-    "effect",
-    "because",
-    "therefore",
-    "however",
-    "significant",
-    "essential",
-    "primary",
-    "main",
-    "crucial",
-    "fundamental",
-    "note",
-    "remember",
-  ];
+const FlashcardsSchema = z.object({
+  flashcards: z.array(
+    z.object({
+      question: z.string().describe("The question or prompt"),
+      answer: z.string().describe("The answer"),
+      difficulty: z.enum(["easy", "medium", "hard"]).describe("Difficulty level"),
+    })
+  ),
+});
 
-  const scored = sentences.map((sentence) => {
-    let score = sentence.split(/\s+/).length;
-    keyTerms.forEach((term) => {
-      if (sentence.toLowerCase().includes(term)) score += 3;
-    });
-    return { sentence, score };
-  });
+const QuizSchema = z.object({
+  questions: z.array(
+    z.object({
+      question: z.string().describe("The quiz question"),
+      options: z.array(z.string()).describe("Four multiple choice options"),
+      correctAnswer: z.string().describe("The correct answer (must match one of the options exactly)"),
+      difficulty: z.enum(["easy", "medium", "hard"]).describe("Difficulty level"),
+    })
+  ),
+});
 
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, maxSentences).map((s) => s.sentence);
-}
-
-function identifyTopics(text: string): string[] {
-  const lines = text.split("\n").filter((l) => l.trim().length > 0);
-  const topics: string[] = [];
-
-  lines.forEach((line) => {
-    const trimmed = line.trim();
-    // Detect headers or numbered items
-    if (
-      trimmed.match(/^#{1,4}\s/) ||
-      trimmed.match(/^\d+\.\s+[A-Z]/) ||
-      trimmed.match(/^(Chapter|Section|Topic|Unit|Lesson)\s/i) ||
-      (trimmed.length < 80 && trimmed.endsWith(":"))
-    ) {
-      topics.push(trimmed.replace(/^#+\s*/, "").replace(/:$/, ""));
-    }
-  });
-
-  return topics.length > 0 ? topics : ["General Overview"];
-}
-
-export function generateStudyGuide(content: string): {
+export async function generateStudyGuide(content: string): Promise<{
   title: string;
   sections: StudyGuideSection[];
   summary: string;
-} {
-  const topics = identifyTopics(content);
-  const keySentences = extractKeySentences(content);
+}> {
+  try {
+    const result = await generateText({
+      model: "openai/gpt-4o-mini",
+      output: Output.object({ schema: StudyGuideSchema }),
+      prompt: `You are an expert educator. Analyze the following study material and create a comprehensive study guide.
 
-  // Split key sentences into sections
-  const sectionsPerTopic = Math.ceil(keySentences.length / Math.max(topics.length, 1));
-  const sections: StudyGuideSection[] = topics.map((topic, i) => {
-    const start = i * sectionsPerTopic;
-    const sectionSentences = keySentences.slice(start, start + sectionsPerTopic);
+Create a well-structured study guide with:
+1. A clear, descriptive title
+2. Multiple sections covering key topics (3-6 sections)
+3. Each section should have 3-5 bullet points with key concepts
+4. A brief summary (2-3 sentences) of the entire material
+
+Study Material:
+${content}
+
+Generate a study guide that helps students understand and remember the key concepts.`,
+    });
+
+    if (result.object) {
+      return result.object;
+    }
+
+    throw new Error("Failed to generate study guide");
+  } catch (error) {
+    console.error("AI Study Guide Error:", error);
+    // Fallback to basic extraction
     return {
-      title: topic,
-      bulletPoints:
-        sectionSentences.length > 0
-          ? sectionSentences.map((s) => `• ${s}`)
-          : ["Review the source material for key concepts in this section."],
+      title: "Study Guide",
+      sections: [
+        {
+          title: "Overview",
+          bulletPoints: ["Review the uploaded material for key concepts."],
+        },
+      ],
+      summary: "Please review the source material.",
     };
-  });
-
-  // Generate a brief summary
-  const summarySentences = keySentences.slice(0, 3);
-  const summary = summarySentences.join(". ") + ".";
-
-  return {
-    title: "AI-Generated Study Guide",
-    sections,
-    summary,
-  };
+  }
 }
 
-export function generateFlashcards(content: string, count: number = 10): Flashcard[] {
-  const sentences = content
-    .split(/[.!?]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 15 && s.split(/\s+/).length > 3);
+export async function generateFlashcards(
+  content: string,
+  count: number = 10
+): Promise<Flashcard[]> {
+  try {
+    const result = await generateText({
+      model: "openai/gpt-4o-mini",
+      output: Output.object({ schema: FlashcardsSchema }),
+      prompt: `You are an expert educator creating flashcards for effective studying.
 
-  if (sentences.length === 0) {
+Create ${count} flashcards from the following study material. Each flashcard should:
+1. Have a clear, specific question
+2. Have a concise but complete answer
+3. Include a mix of difficulty levels (easy, medium, hard)
+4. Cover different aspects of the material
+
+Study Material:
+${content}
+
+Create engaging flashcards that test understanding, not just memorization. Include:
+- Definition cards (What is X?)
+- Concept cards (Explain why X happens)
+- Application cards (How would you apply X?)`,
+    });
+
+    if (result.object?.flashcards) {
+      return result.object.flashcards.slice(0, count);
+    }
+
+    throw new Error("Failed to generate flashcards");
+  } catch (error) {
+    console.error("AI Flashcards Error:", error);
     return [
       {
         question: "What is the main topic of this material?",
@@ -129,99 +138,42 @@ export function generateFlashcards(content: string, count: number = 10): Flashca
       },
     ];
   }
-
-  const flashcards: Flashcard[] = [];
-  const usedSentences = new Set<number>();
-
-  // Strategy 1: Definition-based cards
-  sentences.forEach((sentence, idx) => {
-    if (flashcards.length >= count) return;
-    if (usedSentences.has(idx)) return;
-
-    const isMatch = sentence.toLowerCase().includes(" is ") ||
-      sentence.toLowerCase().includes(" are ") ||
-      sentence.toLowerCase().includes(" refers to ") ||
-      sentence.toLowerCase().includes(" defined as ") ||
-      sentence.toLowerCase().includes(" means ");
-
-    if (isMatch) {
-      const parts = sentence.split(/\s+(is|are|refers to|defined as|means)\s+/i);
-      if (parts.length >= 3) {
-        flashcards.push({
-          question: `What ${parts[1]?.toLowerCase() || "is"} ${parts[0].trim()}?`,
-          answer: parts.slice(2).join(" ").trim(),
-          difficulty: "easy",
-        });
-        usedSentences.add(idx);
-      }
-    }
-  });
-
-  // Strategy 2: Fill-in-the-blank style
-  sentences.forEach((sentence, idx) => {
-    if (flashcards.length >= count) return;
-    if (usedSentences.has(idx)) return;
-
-    const words = sentence.split(/\s+/);
-    if (words.length > 5) {
-      // Pick a significant word (longer words tend to be more important)
-      const significantWords = words.filter(
-        (w) => w.length > 4 && !["which", "their", "there", "these", "those", "about", "would", "could", "should", "because"].includes(w.toLowerCase())
-      );
-      if (significantWords.length > 0) {
-        const targetWord = significantWords[Math.floor(Math.random() * significantWords.length)];
-        const blanked = sentence.replace(targetWord, "________");
-        flashcards.push({
-          question: `Fill in the blank: ${blanked}`,
-          answer: targetWord,
-          difficulty: "medium",
-        });
-        usedSentences.add(idx);
-      }
-    }
-  });
-
-  // Strategy 3: "Why" and "How" questions
-  sentences.forEach((sentence, idx) => {
-    if (flashcards.length >= count) return;
-    if (usedSentences.has(idx)) return;
-
-    if (sentence.toLowerCase().includes("because") || sentence.toLowerCase().includes("due to") || sentence.toLowerCase().includes("results in")) {
-      flashcards.push({
-        question: `Explain the following: "${sentence.substring(0, Math.min(100, sentence.length))}${sentence.length > 100 ? "..." : ""}"`,
-        answer: sentence,
-        difficulty: "hard",
-      });
-      usedSentences.add(idx);
-    }
-  });
-
-  // Strategy 4: General comprehension
-  sentences.forEach((sentence, idx) => {
-    if (flashcards.length >= count) return;
-    if (usedSentences.has(idx)) return;
-
-    const words = sentence.split(/\s+/);
-    if (words.length > 4) {
-      flashcards.push({
-        question: `Describe or explain the concept mentioned in: "${sentence.substring(0, Math.min(80, sentence.length))}${sentence.length > 80 ? "..." : ""}"`,
-        answer: sentence,
-        difficulty: "medium",
-      });
-      usedSentences.add(idx);
-    }
-  });
-
-  return flashcards.slice(0, count);
 }
 
-export function generateQuiz(content: string, count: number = 10): QuizQuestion[] {
-  const sentences = content
-    .split(/[.!?]+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length > 15 && s.split(/\s+/).length > 4);
+export async function generateQuiz(
+  content: string,
+  count: number = 10
+): Promise<QuizQuestion[]> {
+  try {
+    const result = await generateText({
+      model: "openai/gpt-4o-mini",
+      output: Output.object({ schema: QuizSchema }),
+      prompt: `You are an expert educator creating a multiple-choice quiz.
 
-  if (sentences.length === 0) {
+Create ${count} multiple-choice questions from the following study material. Each question should:
+1. Have a clear question
+2. Have exactly 4 options (labeled naturally, not A/B/C/D)
+3. Have one clearly correct answer that matches one of the options EXACTLY
+4. Include a mix of difficulty levels (easy, medium, hard)
+
+Study Material:
+${content}
+
+Create questions that test:
+- Factual recall (easy)
+- Understanding and application (medium)
+- Analysis and synthesis (hard)
+
+IMPORTANT: The correctAnswer must match one of the options exactly.`,
+    });
+
+    if (result.object?.questions) {
+      return result.object.questions.slice(0, count);
+    }
+
+    throw new Error("Failed to generate quiz");
+  } catch (error) {
+    console.error("AI Quiz Error:", error);
     return [
       {
         question: "No content available for quiz generation. Please upload more material.",
@@ -231,76 +183,6 @@ export function generateQuiz(content: string, count: number = 10): QuizQuestion[
       },
     ];
   }
-
-  const questions: QuizQuestion[] = [];
-
-  // Extract significant words for distractors
-  const allWords = content
-    .split(/\s+/)
-    .filter((w) => w.length > 3)
-    .map((w) => w.replace(/[^a-zA-Z0-9-]/g, ""))
-    .filter((w) => w.length > 3);
-  const uniqueWords = [...new Set(allWords)];
-
-  sentences.forEach((sentence, idx) => {
-    if (questions.length >= count) return;
-
-    const words = sentence.split(/\s+/);
-    const significantWords = words.filter((w) => w.length > 4);
-
-    if (significantWords.length === 0) return;
-
-    // Pick a target word to create a question about
-    const targetIdx = Math.floor(Math.random() * significantWords.length);
-    const targetWord = significantWords[targetIdx];
-
-    // Create distractors from other words in the content
-    const distractors = uniqueWords
-      .filter((w) => w !== targetWord && w.length > 3)
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 3);
-
-    if (distractors.length < 3) return;
-
-    const blanked = sentence.replace(targetWord, "________");
-
-    // Shuffle options
-    const options = [targetWord, ...distractors].sort(() => Math.random() - 0.5);
-
-    questions.push({
-      question: `Complete the following: "${blanked}"`,
-      options,
-      correctAnswer: targetWord,
-      difficulty: idx % 3 === 0 ? "easy" : idx % 3 === 1 ? "medium" : "hard",
-    });
-  });
-
-  // If we need more questions, add true/false style
-  if (questions.length < count) {
-    sentences.forEach((sentence, idx) => {
-      if (questions.length >= count) return;
-
-      const isTrue = Math.random() > 0.5;
-      let modifiedSentence = sentence;
-
-      if (!isTrue && sentence.split(/\s+/).length > 5) {
-        const words = sentence.split(/\s+/);
-        const replaceIdx = Math.floor(Math.random() * words.length);
-        const replacementWord = uniqueWords[Math.floor(Math.random() * uniqueWords.length)];
-        words[replaceIdx] = replacementWord;
-        modifiedSentence = words.join(" ");
-      }
-
-      questions.push({
-        question: `True or False: "${modifiedSentence}"`,
-        options: ["True", "False", "Cannot be determined", "Partially true"],
-        correctAnswer: isTrue ? "True" : "False",
-        difficulty: "medium",
-      });
-    });
-  }
-
-  return questions.slice(0, count);
 }
 
 export interface AdaptiveRecommendation {
@@ -313,14 +195,14 @@ export interface AdaptiveRecommendation {
   totalQuizzes: number;
 }
 
-export function generateRecommendations(
+export async function generateRecommendations(
   performances: {
     subjectId: number;
     subjectName: string;
     scores: number[];
     difficulties: string[];
   }[]
-): AdaptiveRecommendation[] {
+): Promise<AdaptiveRecommendation[]> {
   return performances.map((perf) => {
     const avgScore =
       perf.scores.length > 0
